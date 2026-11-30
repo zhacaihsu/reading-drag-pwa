@@ -1,6 +1,6 @@
 (()=>{'use strict';
 const $=id=>document.getElementById(id);
-const UI={prompt:$('prompt'),slots:$('slots'),tiles:$('tiles'),progress:$('progress'),undo:$('undo'),reset:$('reset'),hearAnswer:$('hearAnswer'),hearPrompt:$('hearPrompt'),shuffle:$('shuffle'),sentence:$('sentence'),speed:$('speed'),speedValue:$('speedValue'),answerPanel:$('answerPanel'),ghost:$('dragghost'),questionSelect:$('questionSelect'),questionCount:$('questionCount'),questionList:$('questionList'),questionForm:$('questionForm'),saveQuestion:$('saveQuestion'),cancelEdit:$('cancelEdit'),formTitle:$('formTitle'),exportBank:$('exportBank'),importFile:$('importFile'),bankMessage:$('bankMessage'),nextQuestion:$('nextQuestion')};
+const UI={prompt:$('prompt'),slots:$('slots'),tiles:$('tiles'),progress:$('progress'),undo:$('undo'),reset:$('reset'),hearAnswer:$('hearAnswer'),hearPrompt:$('prompt'),shuffle:$('shuffle'),sentence:$('sentence'),speed:$('speed'),speedValue:$('speedValue'),answerPanel:$('answerPanel'),ghost:$('dragghost'),questionSelect:$('questionSelect'),questionCount:$('questionCount'),questionList:$('questionList'),questionForm:$('questionForm'),saveQuestion:$('saveQuestion'),cancelEdit:$('cancelEdit'),formTitle:$('formTitle'),exportBank:$('exportBank'),importFile:$('importFile'),bankMessage:$('bankMessage'),nextQuestion:$('nextQuestion')};
 const STORAGE_KEY='reading-drag-question-bank-v1',SETTINGS_KEY='reading-drag-preferences-v1';
 const DEFAULT_QUESTIONS=['我想喝水','我要去學校','今天很開心'];
 let bank=[],current=0,editing=null,target=[],tiles=[],selected=[],history=[],active=null,voices=[];
@@ -39,12 +39,40 @@ function moveCard(itemId,index,sourceIndex=-1){
 }
 function clearAt(index){if(!selected[index])return;remember();selected[index]=null;render();}
 function setupDrag(node,item,sourceIndex){
- node.addEventListener('pointerdown',e=>{if(e.button!==0||active)return;e.preventDefault();speak(item.char);active={id:item.id,sourceIndex,element:node,startX:e.clientX,startY:e.clientY,moved:false,pointerId:e.pointerId};node.setPointerCapture(e.pointerId);});
- node.addEventListener('pointermove',e=>{if(!active||active.element!==node||active.pointerId!==e.pointerId)return;if(Math.hypot(e.clientX-active.startX,e.clientY-active.startY)>9)active.moved=true;if(!active.moved)return;node.classList.add('dragging');UI.ghost.textContent=item.char;UI.ghost.classList.add('active');UI.ghost.style.left=e.clientX+'px';UI.ghost.style.top=e.clientY+'px';highlightSlot(findSlotAt(e.clientX,e.clientY));});
- node.addEventListener('pointerup',e=>{if(!active||active.element!==node||active.pointerId!==e.pointerId)return;const moved=active.moved;const dest=findSlotAt(e.clientX,e.clientY);stopDrag();if(moved){if(dest>=0)moveCard(item.id,dest,sourceIndex);}else if(sourceIndex<0){const next=firstEmpty();if(next>=0)moveCard(item.id,next);} });
+ node.addEventListener('pointerdown',e=>{
+  if(e.button!==0||active)return;
+  e.preventDefault();
+  speak(item.char);
+  active={id:item.id,sourceIndex,element:node,startX:e.clientX,startY:e.clientY,moved:false,pointerId:e.pointerId};
+  try{node.setPointerCapture(e.pointerId);}catch{}
+ });
+ node.addEventListener('pointermove',e=>{
+  if(!active||active.element!==node||active.pointerId!==e.pointerId)return;
+  if(Math.hypot(e.clientX-active.startX,e.clientY-active.startY)>10)active.moved=true;
+  if(!active.moved)return;
+  node.classList.add('dragging');
+  UI.ghost.textContent=item.char;
+  UI.ghost.classList.add('active');
+  UI.ghost.style.left=e.clientX+'px';UI.ghost.style.top=e.clientY+'px';
+  highlightSlot(findSlotAt(e.clientX,e.clientY));
+ });
+ node.addEventListener('pointerup',e=>{
+  if(!active||active.element!==node||active.pointerId!==e.pointerId)return;
+  const moved=active.moved;
+  const dest=findSlotAt(e.clientX,e.clientY);
+  stopDrag();
+  if(moved&&dest>=0)moveCard(item.id,dest,sourceIndex);
+  else if(!moved&&sourceIndex>=0)clearAt(sourceIndex);
+ });
  node.addEventListener('pointercancel',stopDrag);
  node.addEventListener('lostpointercapture',()=>{if(active?.element===node)stopDrag();});
- node.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&sourceIndex<0){e.preventDefault();speak(item.char);const next=firstEmpty();if(next>=0)moveCard(item.id,next);}});
+ // 鍵盤操作：先選字卡再用方向鍵選格，Enter 放下；不會在單純點擊時自動填入。
+ node.addEventListener('keydown',e=>{
+  if(e.key===' '||e.key==='Enter'){
+   e.preventDefault();
+   if(sourceIndex>=0){clearAt(sourceIndex);}else{speak(item.char);UI.progress.textContent='使用滑鼠或手指將字卡拖到答案格';}
+  }
+ });
 }
 function render(){
  UI.slots.style.setProperty('--n',target.length);UI.slots.replaceChildren();
@@ -53,7 +81,8 @@ function render(){
   const slot=document.createElement('div');slot.className='slot'+(selected[i]?' filled':'');slot.dataset.slot=String(i);slot.setAttribute('aria-label',`答案第${i+1}格，${selected[i]?'已填入'+selected[i].char:'空白'}`);
   if(selected[i]){
    const value=document.createElement('span');value.className='slot-value';value.textContent=selected[i].char;slot.append(value);
-   const clear=document.createElement('button');clear.type='button';clear.className='clear-slot';clear.textContent='×';clear.setAttribute('aria-label',`清除第${i+1}格的${selected[i].char}`);clear.addEventListener('pointerdown',e=>e.stopPropagation());clear.addEventListener('click',e=>{e.stopPropagation();clearAt(i);});slot.append(clear);
+   slot.tabIndex=0;
+   slot.setAttribute('aria-label',`第${i+1}格是${selected[i].char}。按一下清除，拖拉可移動。`);
    setupDrag(slot,selected[i],i);
   }
   column.append(slot);UI.slots.append(column);
