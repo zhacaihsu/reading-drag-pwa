@@ -22,3 +22,6 @@
 
 /* v9: floating preview is temporary and must not appear in screenshots or printouts. */
 @media print{.dragghost{display:none!important}}
+
+/* Version 10: highlight the return destination while an answer card is dragged back. */
+.tiles.return-zone{background:#e7f7e9;outline:3px dashed #328650;outline-offset:6px;border-radius:14px}

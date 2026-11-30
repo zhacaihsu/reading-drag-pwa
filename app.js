@@ -19,7 +19,12 @@ function countFilled(){return selected.filter(Boolean).length;}
 function firstEmpty(){return selected.findIndex(x=>x===null);}
 function remember(){history.push([...selected]);if(history.length>100)history.shift();}
 function findSlotAt(x,y){const point=document.elementFromPoint(x,y);const slot=point?.closest?.('[data-slot]');if(!slot||!UI.slots.contains(slot))return -1;return Number(slot.dataset.slot);}
+function findTileAreaAt(x,y){
+ const point=document.elementFromPoint(x,y);
+ return !!point&&(point===UI.tiles||UI.tiles.contains(point));
+}
 function highlightSlot(index){UI.slots.querySelectorAll('.slot').forEach((slot,i)=>slot.classList.toggle('hover-slot',i===index));}
+function highlightReturnZone(on){UI.tiles.classList.toggle('return-zone',on);}
 function stopDrag(){
  // Every exit path must hide the floating preview, even if the pointer state was lost.
  const previous=active;
@@ -30,6 +35,7 @@ function stopDrag(){
  UI.ghost.textContent='';
  UI.ghost.style.left='';UI.ghost.style.top='';
  highlightSlot(-1);
+ highlightReturnZone(false);
  if(previous){try{if(previous.element?.hasPointerCapture(previous.pointerId))previous.element.releasePointerCapture(previous.pointerId);}catch{}}
 }
 function dragMove(e){
@@ -43,14 +49,17 @@ function dragMove(e){
  UI.ghost.classList.add('active');
  UI.ghost.style.left=e.clientX+'px';UI.ghost.style.top=e.clientY+'px';
  highlightSlot(findSlotAt(e.clientX,e.clientY));
+ highlightReturnZone(active.sourceIndex>=0&&findTileAreaAt(e.clientX,e.clientY));
 }
 function dragEnd(e){
  if(!active||active.pointerId!==e.pointerId)return;
  const {id,sourceIndex,moved}=active;
  const dest=findSlotAt(e.clientX,e.clientY);
+ const returning=sourceIndex>=0&&findTileAreaAt(e.clientX,e.clientY);
  stopDrag();
- if(moved&&dest>=0)moveCard(id,dest,sourceIndex);
- else if(!moved&&sourceIndex>=0)clearAt(sourceIndex);
+ if(!moved)return; // A tap never changes the answer.
+ if(returning)clearAt(sourceIndex);
+ else if(dest>=0)moveCard(id,dest,sourceIndex);
 }
 // Capture at window level to catch release outside a card or the answer area.
 window.addEventListener('pointermove',dragMove,true);
@@ -92,8 +101,7 @@ function setupDrag(node,item,sourceIndex){
  node.addEventListener('keydown',e=>{
   if(e.key===' '||e.key==='Enter'){
    e.preventDefault();
-   if(sourceIndex>=0)clearAt(sourceIndex);
-   else{speak(item.char);UI.progress.textContent='使用滑鼠或手指將字卡拖到答案格';}
+   speak(item.char);UI.progress.textContent=sourceIndex>=0?'請將答案字卡拖回下方選字卡區，才能取消':'使用滑鼠或手指將字卡拖到答案格';
   }
  });
 }
@@ -106,7 +114,7 @@ function render(){
   if(selected[i]){
    const value=document.createElement('span');value.className='slot-value';value.textContent=selected[i].char;slot.append(value);
    slot.tabIndex=0;
-   slot.setAttribute('aria-label',`第${i+1}格是${selected[i].char}。按一下清除，拖拉可移動。`);
+   slot.setAttribute('aria-label',`第${i+1}格是${selected[i].char}。拖回下方選字卡區可取消，或拖到其他答案格。`);
    setupDrag(slot,selected[i],i);
   }
   column.append(slot);UI.slots.append(column);
