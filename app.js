@@ -20,7 +20,48 @@ function firstEmpty(){return selected.findIndex(x=>x===null);}
 function remember(){history.push([...selected]);if(history.length>100)history.shift();}
 function findSlotAt(x,y){const point=document.elementFromPoint(x,y);const slot=point?.closest?.('[data-slot]');if(!slot||!UI.slots.contains(slot))return -1;return Number(slot.dataset.slot);}
 function highlightSlot(index){UI.slots.querySelectorAll('.slot').forEach((slot,i)=>slot.classList.toggle('hover-slot',i===index));}
-function stopDrag(){if(!active)return;active.element?.classList.remove('dragging');UI.ghost.classList.remove('active');highlightSlot(-1);active=null;}
+function stopDrag(){
+ // Every exit path must hide the floating preview, even if the pointer state was lost.
+ const previous=active;
+ active=null;
+ previous?.element?.classList.remove('dragging');
+ UI.ghost.classList.remove('active');
+ UI.ghost.style.display='none';
+ UI.ghost.textContent='';
+ UI.ghost.style.left='';UI.ghost.style.top='';
+ highlightSlot(-1);
+ if(previous){try{if(previous.element?.hasPointerCapture(previous.pointerId))previous.element.releasePointerCapture(previous.pointerId);}catch{}}
+}
+function dragMove(e){
+ if(!active||active.pointerId!==e.pointerId)return;
+ if(e.buttons===0&&e.pointerType==='mouse'){stopDrag();return;}
+ if(Math.hypot(e.clientX-active.startX,e.clientY-active.startY)>10)active.moved=true;
+ if(!active.moved)return;
+ active.element?.classList.add('dragging');
+ UI.ghost.textContent=active.char;
+ UI.ghost.style.display='flex';
+ UI.ghost.classList.add('active');
+ UI.ghost.style.left=e.clientX+'px';UI.ghost.style.top=e.clientY+'px';
+ highlightSlot(findSlotAt(e.clientX,e.clientY));
+}
+function dragEnd(e){
+ if(!active||active.pointerId!==e.pointerId)return;
+ const {id,sourceIndex,moved}=active;
+ const dest=findSlotAt(e.clientX,e.clientY);
+ stopDrag();
+ if(moved&&dest>=0)moveCard(id,dest,sourceIndex);
+ else if(!moved&&sourceIndex>=0)clearAt(sourceIndex);
+}
+// Capture at window level to catch release outside a card or the answer area.
+window.addEventListener('pointermove',dragMove,true);
+window.addEventListener('pointerup',dragEnd,true);
+window.addEventListener('pointercancel',stopDrag,true);
+window.addEventListener('blur',stopDrag);
+window.addEventListener('pagehide',stopDrag);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopDrag();});
+window.addEventListener('touchend',()=>{if(active&&active.pointerType==='touch')stopDrag();},{capture:true,passive:true});
+window.addEventListener('touchcancel',stopDrag,{capture:true,passive:true});
+
 function begin(text){stopDrag();target=Array.from(text);tiles=scramble(target.map((char,id)=>({char,id})));selected=Array(target.length).fill(null);history=[];UI.prompt.textContent=text;render();}
 function selectQuestion(index){if(index<0||index>=bank.length)return;current=index;begin(bank[current].text);renderBank();saveBank();}
 function renderBank(){UI.questionCount.textContent=`共 ${bank.length} 題`;UI.questionSelect.replaceChildren();UI.questionList.replaceChildren();bank.forEach((q,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=`${i+1}. ${q.text}`;UI.questionSelect.append(option);const row=document.createElement('div');row.className='question-item'+(i===current?' current':'');const label=document.createElement('div');label.className='question-text';label.textContent=`${i+1}. ${q.text}`;const use=document.createElement('button');use.type='button';use.className='btn secondary';use.textContent=i===current?'練習中':'選這題';use.disabled=i===current;use.addEventListener('click',()=>selectQuestion(i));const edit=document.createElement('button');edit.type='button';edit.className='btn secondary';edit.textContent='編輯';edit.addEventListener('click',()=>editQuestion(q.id));const del=document.createElement('button');del.type='button';del.className='btn muted';del.textContent='刪除';del.addEventListener('click',()=>deleteQuestion(q.id));row.append(label,use,edit,del);UI.questionList.append(row);});UI.questionSelect.value=String(current);UI.nextQuestion.disabled=bank.length<2;}
@@ -43,37 +84,20 @@ function setupDrag(node,item,sourceIndex){
   if(e.button!==0||active)return;
   e.preventDefault();
   speak(item.char);
-  active={id:item.id,sourceIndex,element:node,startX:e.clientX,startY:e.clientY,moved:false,pointerId:e.pointerId};
+  active={id:item.id,char:item.char,sourceIndex,element:node,startX:e.clientX,startY:e.clientY,moved:false,pointerId:e.pointerId,pointerType:e.pointerType};
   try{node.setPointerCapture(e.pointerId);}catch{}
  });
- node.addEventListener('pointermove',e=>{
-  if(!active||active.element!==node||active.pointerId!==e.pointerId)return;
-  if(Math.hypot(e.clientX-active.startX,e.clientY-active.startY)>10)active.moved=true;
-  if(!active.moved)return;
-  node.classList.add('dragging');
-  UI.ghost.textContent=item.char;
-  UI.ghost.classList.add('active');
-  UI.ghost.style.left=e.clientX+'px';UI.ghost.style.top=e.clientY+'px';
-  highlightSlot(findSlotAt(e.clientX,e.clientY));
- });
- node.addEventListener('pointerup',e=>{
-  if(!active||active.element!==node||active.pointerId!==e.pointerId)return;
-  const moved=active.moved;
-  const dest=findSlotAt(e.clientX,e.clientY);
-  stopDrag();
-  if(moved&&dest>=0)moveCard(item.id,dest,sourceIndex);
-  else if(!moved&&sourceIndex>=0)clearAt(sourceIndex);
- });
- node.addEventListener('pointercancel',stopDrag);
  node.addEventListener('lostpointercapture',()=>{if(active?.element===node)stopDrag();});
- // 鍵盤操作：先選字卡再用方向鍵選格，Enter 放下；不會在單純點擊時自動填入。
+ // Keyboard can pronounce a card but cannot inadvertently fill an answer slot.
  node.addEventListener('keydown',e=>{
   if(e.key===' '||e.key==='Enter'){
    e.preventDefault();
-   if(sourceIndex>=0){clearAt(sourceIndex);}else{speak(item.char);UI.progress.textContent='使用滑鼠或手指將字卡拖到答案格';}
+   if(sourceIndex>=0)clearAt(sourceIndex);
+   else{speak(item.char);UI.progress.textContent='使用滑鼠或手指將字卡拖到答案格';}
   }
  });
 }
+
 function render(){
  UI.slots.style.setProperty('--n',target.length);UI.slots.replaceChildren();
  target.forEach((ch,i)=>{

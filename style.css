@@ -19,3 +19,6 @@
 .tile{flex:0 0 auto;white-space:nowrap}
 .slot-value{display:block;width:100%;text-align:center;line-height:1.15}
 .slot.filled{cursor:grab}
+
+/* v9: floating preview is temporary and must not appear in screenshots or printouts. */
+@media print{.dragghost{display:none!important}}
