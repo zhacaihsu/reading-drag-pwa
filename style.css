@@ -25,3 +25,11 @@
 
 /* Version 10: highlight the return destination while an answer card is dragged back. */
 .tiles.return-zone{background:#e7f7e9;outline:3px dashed #328650;outline-offset:6px;border-radius:14px}
+
+/* v11: cards have stable natural widths; both short answers and word cards remain centered. */
+.slots{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:10px;max-width:100%;margin-inline:auto;}
+.slot-col{flex:0 0 auto;min-width:0;}
+.slot{width:clamp(64px,calc(var(--units,1) * 2.55rem + 1.5rem),calc(100vw - 68px));min-height:76px;height:auto;padding:10px 8px;white-space:nowrap;}
+.tile{width:clamp(72px,calc(var(--units,1) * 2.55rem + 1.5rem),calc(100vw - 68px));min-height:80px;height:auto;padding:10px 8px;white-space:nowrap;}
+.dragghost{width:clamp(85px,calc(var(--units,1) * 2.55rem + 1.5rem),calc(100vw - 68px));min-height:85px;height:auto;padding:12px;white-space:nowrap;}
+@media(max-width:520px){.slots{gap:8px}.slot{height:auto;min-height:62px;width:clamp(61px,calc(var(--units,1) * 2.1rem + 1.4rem),calc(100vw - 52px))}.tile{height:auto;min-height:75px;width:clamp(72px,calc(var(--units,1) * 2.1rem + 1.4rem),calc(100vw - 52px))}}
