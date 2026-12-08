@@ -27,10 +27,19 @@ function scramble(arr){const a=[...arr];for(let i=a.length-1;i>0;i--){const j=Ma
 function countFilled(){return selected.filter(Boolean).length;}
 function firstEmpty(){return selected.findIndex(x=>x===null);}
 function remember(){history.push([...selected]);if(history.length>100)history.shift();}
-function findSlotAt(x,y){const point=document.elementFromPoint(x,y);const slot=point?.closest?.('[data-slot]');if(!slot||!UI.slots.contains(slot))return -1;return Number(slot.dataset.slot);}
-function findTileAreaAt(x,y){
- const point=document.elementFromPoint(x,y);
- return !!point&&(point===UI.tiles||UI.tiles.contains(point));
+// Hit testing always uses the actual fingertip coordinates, not the preview box.
+// Bounding rectangles also work reliably while a dragged element captures the pointer.
+function containsPoint(rect,x,y){return x>=rect.left&&x<=rect.right&&y>=rect.top&&y<=rect.bottom;}
+function findSlotAt(x,y){
+ const slots=UI.slots.querySelectorAll('[data-slot]');
+ for(const slot of slots){if(containsPoint(slot.getBoundingClientRect(),x,y))return Number(slot.dataset.slot);}
+ return -1;
+}
+function findTileAreaAt(x,y){return containsPoint(UI.tiles.getBoundingClientRect(),x,y);}
+function positionPreview(x,y){
+ // The centre of the glyph and the placement point are the same point.
+ UI.ghost.style.left=`${x}px`;
+ UI.ghost.style.top=`${y}px`;
 }
 function highlightSlot(index){UI.slots.querySelectorAll('.slot').forEach((slot,i)=>slot.classList.toggle('hover-slot',i===index));}
 function highlightReturnZone(on){UI.tiles.classList.toggle('return-zone',on);}
@@ -54,9 +63,9 @@ function dragMove(e){
  if(!active.moved)return;
  active.element?.classList.add('dragging');
  UI.ghost.textContent=active.char;UI.ghost.style.setProperty('--units',String(Array.from(active.char).length));
+ positionPreview(e.clientX,e.clientY);
  UI.ghost.style.display='flex';
  UI.ghost.classList.add('active');
- UI.ghost.style.left=e.clientX+'px';UI.ghost.style.top=e.clientY+'px';
  highlightSlot(findSlotAt(e.clientX,e.clientY));
  highlightReturnZone(active.sourceIndex>=0&&findTileAreaAt(e.clientX,e.clientY));
 }
@@ -101,11 +110,15 @@ function setupDrag(node,item,sourceIndex){
  node.addEventListener('pointerdown',e=>{
   if(e.button!==0||active)return;
   e.preventDefault();
+  // Suppress Safari/iPadOS native image dragging and text selection.
+  node.draggable=false;
   speak(item.char);
   active={id:item.id,char:item.char,sourceIndex,element:node,startX:e.clientX,startY:e.clientY,moved:false,pointerId:e.pointerId,pointerType:e.pointerType};
   try{node.setPointerCapture(e.pointerId);}catch{}
  });
  node.addEventListener('lostpointercapture',()=>{if(active?.element===node)stopDrag();});
+ node.addEventListener('dragstart',e=>e.preventDefault());
+ node.addEventListener('contextmenu',e=>e.preventDefault());
  // Keyboard can pronounce a card but cannot inadvertently fill an answer slot.
  node.addEventListener('keydown',e=>{
   if(e.key===' '||e.key==='Enter'){

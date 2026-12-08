@@ -33,3 +33,8 @@
 .tile{width:clamp(72px,calc(var(--units,1) * 2.55rem + 1.5rem),calc(100vw - 68px));min-height:80px;height:auto;padding:10px 8px;white-space:nowrap;}
 .dragghost{width:clamp(85px,calc(var(--units,1) * 2.55rem + 1.5rem),calc(100vw - 68px));min-height:85px;height:auto;padding:12px;white-space:nowrap;}
 @media(max-width:520px){.slots{gap:8px}.slot{height:auto;min-height:62px;width:clamp(61px,calc(var(--units,1) * 2.1rem + 1.4rem),calc(100vw - 52px))}.tile{height:auto;min-height:75px;width:clamp(72px,calc(var(--units,1) * 2.1rem + 1.4rem),calc(100vw - 52px))}}
+
+/* v12: preview centre follows the finger exactly; no upward visual offset. */
+.dragghost{position:fixed;inset:auto;transform:translate(-50%,-50%);transform-origin:center center;max-width:calc(100vw - 24px);pointer-events:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;opacity:.93;will-change:left,top;}
+.dragghost::after{content:"";position:absolute;left:50%;top:50%;width:9px;height:9px;border:2px solid #fff;background:#1454a2;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 0 1px #1454a2;pointer-events:none;}
+.tile,.slot.filled{touch-action:none;-webkit-touch-callout:none;-webkit-user-drag:none;}
