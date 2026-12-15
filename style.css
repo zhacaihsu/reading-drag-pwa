@@ -38,3 +38,17 @@
 .dragghost{position:fixed;inset:auto;transform:translate(-50%,-50%);transform-origin:center center;max-width:calc(100vw - 24px);pointer-events:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;opacity:.93;will-change:left,top;}
 .dragghost::after{content:"";position:absolute;left:50%;top:50%;width:9px;height:9px;border:2px solid #fff;background:#1454a2;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 0 1px #1454a2;pointer-events:none;}
 .tile,.slot.filled{touch-action:none;-webkit-touch-callout:none;-webkit-user-drag:none;}
+
+/* v13 pronunciation editor */
+.pronunciation-settings{margin:18px 0;padding:14px;border:1px solid #bed2e5;border-radius:16px;background:#f6faff}
+.pronunciation-settings h4{margin:0 0 7px;font-size:17px}
+.pronunciation-settings>label,.speech-label{display:block;margin:14px 0 5px;font-weight:700;font-size:14px}
+.pronunciation-settings input{width:100%;max-width:100%;padding:10px;border:2px solid #bad0e1;border-radius:10px;font-size:17px;background:white}
+.token-editor{display:grid;gap:12px;margin:12px 0}
+.pronunciation-card{padding:13px;background:white;border:1px solid #d7e2eb;border-radius:13px;min-width:0}
+.reading-grid{display:flex;flex-wrap:wrap;gap:8px;margin:9px 0}
+.reading-label{display:flex;flex-direction:column;gap:5px;width:110px;font-size:14px;color:#475e77}
+.reading-label input{width:100%;font-size:17px}
+.speech-label input{display:block;margin-top:5px}
+.preview-btn{font-size:14px;min-height:43px;margin-top:9px}
+.editor-warnings{white-space:pre-wrap;overflow-wrap:anywhere;color:#80521d;background:#fff6e8;padding:12px;border-radius:10px;font-size:13px;line-height:1.65;font-family:inherit}

@@ -1,7 +1,10 @@
 (()=>{'use strict';
 const $=id=>document.getElementById(id);
-const UI={prompt:$('prompt'),slots:$('slots'),tiles:$('tiles'),progress:$('progress'),undo:$('undo'),reset:$('reset'),hearAnswer:$('hearAnswer'),hearPrompt:$('prompt'),shuffle:$('shuffle'),sentence:$('sentence'),speed:$('speed'),speedValue:$('speedValue'),answerPanel:$('answerPanel'),ghost:$('dragghost'),questionSelect:$('questionSelect'),questionCount:$('questionCount'),questionList:$('questionList'),questionForm:$('questionForm'),saveQuestion:$('saveQuestion'),cancelEdit:$('cancelEdit'),formTitle:$('formTitle'),exportBank:$('exportBank'),importFile:$('importFile'),bankMessage:$('bankMessage'),nextQuestion:$('nextQuestion')};
+const UI={prompt:$('prompt'),slots:$('slots'),tiles:$('tiles'),progress:$('progress'),undo:$('undo'),reset:$('reset'),hearAnswer:$('hearAnswer'),hearPrompt:$('prompt'),shuffle:$('shuffle'),sentence:$('sentence'),speed:$('speed'),speedValue:$('speedValue'),answerPanel:$('answerPanel'),ghost:$('dragghost'),questionSelect:$('questionSelect'),questionCount:$('questionCount'),questionList:$('questionList'),questionForm:$('questionForm'),saveQuestion:$('saveQuestion'),cancelEdit:$('cancelEdit'),formTitle:$('formTitle'),exportBank:$('exportBank'),importFile:$('importFile'),bankMessage:$('bankMessage'),nextQuestion:$('nextQuestion'),tokenEditor:$('tokenEditor'),editorWarnings:$('editorWarnings'),promptSpeakText:$('promptSpeakText'),previewPrompt:$('previewPrompt'),previewQuestion:$('previewQuestion'),pronunciationTips:$('pronunciationTips')};
 const STORAGE_KEY='reading-drag-question-bank-v1',SETTINGS_KEY='reading-drag-preferences-v1';
+const POLYPHONIC=new Set(Array.from('長行著重樂得地了還好會都沒只數種發量角相差參藏乾朝中薄強解調轉便當空降背省教彈結露傳應大難分為興血處率撒單扇冠折提假'));
+let editorDraft=[];
+
 const DEFAULT_QUESTIONS=['我想喝水','我要去學校','今天很開心'];
 let bank=[],current=0,editing=null,target=[],tiles=[],selected=[],history=[],active=null,voices=[];
 // A vertical bar separates a word card. Without bars, preserve one-character cards for older questions.
@@ -17,10 +20,78 @@ function valid(text){
 }
 function normalizeInput(text){return String(text).trim().replace(/\s*\|\s*/g,'|');}
 function makeId(){return (typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():'q-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);}
-function saveBank(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify({version:1,questions:bank,currentId:bank[current]?.id||null}));return true;}catch{message('無法寫入本機儲存空間，請匯出 JSON 備份。',true);return false;}}
+// v13: preserve independent token identities and each written character's intended reading.
+function asToken(raw,i){
+ const text=String(raw?.text??raw?.char??'');
+ const chars=Array.from(text);
+ const readings=Array.isArray(raw?.readings)?raw.readings:Array.isArray(raw?.zhuyin)?raw.zhuyin:null;
+ return {id:typeof raw?.id==='string'&&raw.id?raw.id:'t'+i,text,readings:chars.map((_,j)=>typeof readings?.[j]==='string'?readings[j].slice(0,16):''),speakText:typeof raw?.speakText==='string'?raw.speakText.slice(0,120):''};
+}
+function upgrade(raw){
+ const text=raw.text;
+ const pieces=tokensOf(text);
+ let incoming=Array.isArray(raw.tokens)&&raw.tokens.map(t=>t?.text).join('')===pieces.join('')&&raw.tokens.length===pieces.length?raw.tokens:pieces.map(text=>({text}));
+ return {id:typeof raw.id==='string'&&raw.id?raw.id:makeId(),text,tokens:incoming.map(asToken),promptSpeakText:typeof raw.promptSpeakText==='string'?raw.promptSpeakText.slice(0,120):''};
+}
+function validQuestion(q){
+ if(!q||!valid(q.text))return false;
+ if(!Array.isArray(q.tokens)||q.tokens.length!==tokensOf(q.text).length)return false;
+ const originals=tokensOf(q.text);
+ return q.tokens.every((t,i)=>t&&t.text===originals[i]&&typeof t.id==='string'&&Array.isArray(t.readings)&&t.readings.length===Array.from(t.text).length&&t.readings.every(r=>typeof r==='string'&&r.length<=16)&&typeof t.speakText==='string'&&t.speakText.length<=120)&&typeof q.promptSpeakText==='string'&&q.promptSpeakText.length<=120;
+}
+function signature(q){return JSON.stringify([q.text,q.tokens.map(t=>[t.readings,t.speakText]),q.promptSpeakText]);}
+function warningsFor(q){
+ const warnings=[];
+ q.tokens.forEach((t,i)=>{
+  const chars=Array.from(t.text);
+  chars.forEach((ch,j)=>{if(POLYPHONIC.has(ch)&&!t.readings[j])warnings.push(`第 ${i+1} 張「${t.text}」的「${ch}」可能是破音字，建議確認讀音。`);});
+  if(POLYPHONIC.has(chars.find(c=>POLYPHONIC.has(c)))&&!t.speakText)warnings.push(`「${t.text}」尚未設定替代發音，請在實際裝置試聽。`);
+ });
+ return [...new Set(warnings)];
+}
+function draftQuestion(text){return upgrade({id:editing||makeId(),text,tokens:editorDraft,promptSpeakText:UI.promptSpeakText.value.trim()});}
+function syncEditor(){
+ const text=normalizeInput(UI.sentence.value);
+ if(!valid(text)){UI.tokenEditor.replaceChildren();UI.editorWarnings.textContent='請先輸入有效題目（最多 20 張詞卡，每張最多 12 字）。';return;}
+ const parts=tokensOf(text);
+ const previous=editorDraft;
+ editorDraft=parts.map((t,i)=>{
+  const source=previous[i]?.text===t?previous[i]:{text:t};
+  return asToken(source,i);
+ });
+ UI.tokenEditor.replaceChildren();
+ editorDraft.forEach((token,i)=>{
+  const box=document.createElement('div');box.className='pronunciation-card';
+  const title=document.createElement('strong');title.textContent=`第 ${i+1} 張詞卡：${token.text}`;box.append(title);
+  const chars=document.createElement('div');chars.className='reading-grid';
+  Array.from(token.text).forEach((ch,j)=>{
+   const label=document.createElement('label');label.className='reading-label';label.textContent=`${ch} 的注音`;
+   const field=document.createElement('input');field.type='text';field.maxLength=16;field.placeholder='選填';field.value=token.readings[j]||'';field.setAttribute('aria-label',`第 ${i+1} 張字卡第 ${j+1} 字 ${ch} 的注音`);
+   field.addEventListener('input',()=>{token.readings[j]=field.value.trim();showWarnings();});label.append(field);chars.append(label);
+  });box.append(chars);
+  const speechLabel=document.createElement('label');speechLabel.textContent='替代朗讀文字 speakText（選填）';speechLabel.className='speech-label';
+  const speech=document.createElement('input');speech.type='text';speech.maxLength=120;speech.placeholder='不填則讀原字卡';speech.value=token.speakText||'';
+  speech.addEventListener('input',()=>{token.speakText=speech.value;showWarnings();});speechLabel.append(speech);box.append(speechLabel);
+  const test=document.createElement('button');test.type='button';test.className='btn secondary preview-btn';test.textContent='🔊 試聽這張字卡';test.addEventListener('click',()=>speak(token.speakText||token.text));box.append(test);
+  UI.tokenEditor.append(box);
+ });showWarnings();
+}
+function showWarnings(){
+ const text=normalizeInput(UI.sentence.value);
+ if(!valid(text)){UI.editorWarnings.textContent='題目格式尚未符合限制。';return;}
+ const q=draftQuestion(text);const warnings=warningsFor(q);
+ UI.editorWarnings.textContent=warnings.length?'出題提醒（不阻止儲存）：\n'+warnings.join('\n'):'未發現常用破音字缺少標註的提醒；仍請試聽確認。';
+}
+function saveBank(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify({version:2,questions:bank,currentId:bank[current]?.id||null}));return true;}catch{message('無法寫入本機儲存空間，請匯出 JSON 備份。',true);return false;}}
 function message(text,isError=false){UI.bankMessage.textContent=text;UI.bankMessage.classList.toggle('error',isError);}
-function restore(){try{const raw=localStorage.getItem(STORAGE_KEY);if(raw){const data=JSON.parse(raw);if(Array.isArray(data.questions)){const seen=new Set();bank=data.questions.filter(q=>q&&typeof q==='object'&&valid(q.text)&&typeof q.id==='string'&&q.id.length<120&&!seen.has(q.text)&&(seen.add(q.text),true)).slice(0,1000);const idx=bank.findIndex(q=>q.id===data.currentId);current=idx>=0?idx:0;}}const prefs=JSON.parse(localStorage.getItem(SETTINGS_KEY)||'{}');if(Number(prefs.speed)>=.5&&Number(prefs.speed)<=1.2)UI.speed.value=Number(prefs.speed).toFixed(1);}catch{bank=[];}if(!bank.length)bank=DEFAULT_QUESTIONS.map(text=>({id:makeId(),text}));
- UI.speedValue.textContent=Number(UI.speed.value).toFixed(1)+' 倍';}
+function restore(){
+ try{const raw=localStorage.getItem(STORAGE_KEY);if(raw){const data=JSON.parse(raw);if(Array.isArray(data.questions)){
+  const ids=new Set();bank=data.questions.filter(q=>q&&typeof q==='object'&&valid(q.text)).map(upgrade).filter(q=>validQuestion(q)&&!ids.has(q.id)&&(ids.add(q.id),true)).slice(0,1000);
+  const idx=bank.findIndex(q=>q.id===data.currentId);current=idx>=0?idx:0;
+ }}const prefs=JSON.parse(localStorage.getItem(SETTINGS_KEY)||'{}');if(Number(prefs.speed)>=.5&&Number(prefs.speed)<=1.2)UI.speed.value=Number(prefs.speed).toFixed(1);}catch{bank=[];}
+ if(!bank.length)bank=DEFAULT_QUESTIONS.map(text=>upgrade({id:makeId(),text}));
+ UI.speedValue.textContent=Number(UI.speed.value).toFixed(1)+' 倍';
+}
 function speak(text){if(!text)return;if(!('speechSynthesis' in window)){UI.progress.textContent='這個瀏覽器不支援語音朗讀';return;}const engine=window.speechSynthesis;engine.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='zh-TW';u.rate=Number(UI.speed.value);u.pitch=1;u.volume=1;const voice=voices.find(v=>v.lang.toLowerCase()==='zh-tw')||voices.find(v=>v.lang.toLowerCase().startsWith('zh'));if(voice)u.voice=voice;engine.speak(u);}
 function refreshVoices(){if('speechSynthesis' in window)voices=speechSynthesis.getVoices();}refreshVoices();if('speechSynthesis' in window)speechSynthesis.addEventListener?.('voiceschanged',refreshVoices);
 function scramble(arr){const a=[...arr];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
@@ -89,12 +160,12 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)stopDrag();
 window.addEventListener('touchend',()=>{if(active&&active.pointerType==='touch')stopDrag();},{capture:true,passive:true});
 window.addEventListener('touchcancel',stopDrag,{capture:true,passive:true});
 
-function begin(text){stopDrag();target=tokensOf(text);tiles=scramble(target.map((char,id)=>({char,id})));selected=Array(target.length).fill(null);history=[];UI.prompt.textContent=displayText(text);render();}
-function selectQuestion(index){if(index<0||index>=bank.length)return;current=index;begin(bank[current].text);renderBank();saveBank();}
+function begin(q){stopDrag();target=q.tokens.map(t=>({...t,char:t.text}));tiles=scramble(target.map((token,i)=>({...token,id:i})));selected=Array(target.length).fill(null);history=[];UI.prompt.textContent=displayText(q.text);render();}
+function selectQuestion(index){if(index<0||index>=bank.length)return;current=index;begin(bank[current]);renderBank();saveBank();}
 function renderBank(){UI.questionCount.textContent=`共 ${bank.length} 題`;UI.questionSelect.replaceChildren();UI.questionList.replaceChildren();bank.forEach((q,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=`${i+1}. ${displayText(q.text)}`;UI.questionSelect.append(option);const row=document.createElement('div');row.className='question-item'+(i===current?' current':'');const label=document.createElement('div');label.className='question-text';label.textContent=`${i+1}. ${displayText(q.text)}`;const use=document.createElement('button');use.type='button';use.className='btn secondary';use.textContent=i===current?'練習中':'選這題';use.disabled=i===current;use.addEventListener('click',()=>selectQuestion(i));const edit=document.createElement('button');edit.type='button';edit.className='btn secondary';edit.textContent='編輯';edit.addEventListener('click',()=>editQuestion(q.id));const del=document.createElement('button');del.type='button';del.className='btn muted';del.textContent='刪除';del.addEventListener('click',()=>deleteQuestion(q.id));row.append(label,use,edit,del);UI.questionList.append(row);});UI.questionSelect.value=String(current);UI.nextQuestion.disabled=bank.length<2;}
-function editQuestion(id){const q=bank.find(x=>x.id===id);if(!q)return;editing=id;UI.sentence.value=q.text;UI.formTitle.textContent='編輯題目';UI.saveQuestion.textContent='儲存修改';UI.cancelEdit.hidden=false;UI.sentence.focus();}
-function exitEdit(){editing=null;UI.sentence.value='';UI.formTitle.textContent='新增題目';UI.saveQuestion.textContent='新增到題庫';UI.cancelEdit.hidden=true;}
-function deleteQuestion(id){const idx=bank.findIndex(q=>q.id===id);if(idx<0)return;if(bank.length===1){message('題庫至少需要保留一題。可以編輯這道題目。',true);return;}if(!confirm(`確定刪除「${bank[idx].text}」？`))return;bank.splice(idx,1);if(editing===id)exitEdit();if(idx<current)current--;else if(idx===current)current=Math.min(current,bank.length-1);begin(bank[current].text);renderBank();saveBank();message('題目已刪除。');}
+function editQuestion(id){const q=bank.find(x=>x.id===id);if(!q)return;editing=id;UI.sentence.value=q.text;editorDraft=q.tokens.map(t=>asToken(t,0));UI.promptSpeakText.value=q.promptSpeakText||'';syncEditor();UI.formTitle.textContent='編輯題目';UI.saveQuestion.textContent='儲存修改';UI.cancelEdit.hidden=false;UI.sentence.focus();}
+function exitEdit(){editing=null;editorDraft=[];UI.promptSpeakText.value='';UI.tokenEditor.replaceChildren();UI.editorWarnings.textContent='';UI.sentence.value='';UI.formTitle.textContent='新增題目';UI.saveQuestion.textContent='新增到題庫';UI.cancelEdit.hidden=true;}
+function deleteQuestion(id){const idx=bank.findIndex(q=>q.id===id);if(idx<0)return;if(bank.length===1){message('題庫至少需要保留一題。可以編輯這道題目。',true);return;}if(!confirm(`確定刪除「${bank[idx].text}」？`))return;bank.splice(idx,1);if(editing===id)exitEdit();if(idx<current)current--;else if(idx===current)current=Math.min(current,bank.length-1);begin(bank[current]);renderBank();saveBank();message('題目已刪除。');}
 function moveCard(itemId,index,sourceIndex=-1){
  if(index<0||index>=target.length)return;
  const item=tiles.find(t=>t.id===itemId);if(!item)return;
@@ -112,7 +183,7 @@ function setupDrag(node,item,sourceIndex){
   e.preventDefault();
   // Suppress Safari/iPadOS native image dragging and text selection.
   node.draggable=false;
-  speak(item.char);
+  speak(item.speakText||item.char);
   active={id:item.id,char:item.char,sourceIndex,element:node,startX:e.clientX,startY:e.clientY,moved:false,pointerId:e.pointerId,pointerType:e.pointerType};
   try{node.setPointerCapture(e.pointerId);}catch{}
  });
@@ -123,7 +194,7 @@ function setupDrag(node,item,sourceIndex){
  node.addEventListener('keydown',e=>{
   if(e.key===' '||e.key==='Enter'){
    e.preventDefault();
-   speak(item.char);UI.progress.textContent=sourceIndex>=0?'請將答案字卡拖回下方選字卡區，才能取消':'使用滑鼠或手指將字卡拖到答案格';
+   speak(item.speakText||item.char);UI.progress.textContent=sourceIndex>=0?'請將答案字卡拖回下方選字卡區，才能取消':'使用滑鼠或手指將字卡拖到答案格';
   }
  });
 }
@@ -149,14 +220,47 @@ function render(){
 UI.undo.textContent='↶ 復原上一步';
 UI.undo.addEventListener('click',()=>{if(history.length){selected=history.pop();render();}});
 UI.reset.addEventListener('click',()=>{if(countFilled()===0)return;remember();selected=Array(target.length).fill(null);render();});
-UI.hearAnswer.addEventListener('click',()=>speak(selected.map(x=>x?.char||'').join('')));
-UI.hearPrompt.addEventListener('click',()=>speak(target.join('')));
+UI.hearAnswer.addEventListener('click',()=>{const assembled=selected.map(x=>x?.char||'').join('');const q=bank[current];const original=displayText(q.text);speak(assembled===original?(q.promptSpeakText||assembled):selected.map(x=>x?.speakText||x?.char||'').join(''));});
+UI.hearPrompt.addEventListener('click',()=>{const q=bank[current];speak(q.promptSpeakText||displayText(q.text));});
 UI.shuffle.addEventListener('click',()=>{stopDrag();selected=Array(target.length).fill(null);history=[];tiles=scramble(tiles);render();});
 UI.questionSelect.addEventListener('change',()=>selectQuestion(Number(UI.questionSelect.value)));
 UI.nextQuestion.addEventListener('click',()=>selectQuestion((current+1)%bank.length));
-UI.questionForm.addEventListener('submit',e=>{e.preventDefault();const text=normalizeInput(UI.sentence.value);if(!valid(text)){message('請輸入 1～20 張字卡，詞語可用 | 分隔，標點可以保留。',true);return;}const match=bank.find(q=>q.text===text&&q.id!==editing);if(match){message('題庫已有相同題目，請選擇其他句子。',true);return;}if(editing){const idx=bank.findIndex(q=>q.id===editing);if(idx<0)return;bank[idx].text=text;current=idx;message('題目已修改並切換到這一題。');}else{if(bank.length>=1000){message('題庫已達 1000 題上限。',true);return;}bank.push({id:makeId(),text});current=bank.length-1;message('新題目已加入題庫。');}exitEdit();begin(bank[current].text);renderBank();saveBank();});UI.cancelEdit.addEventListener('click',exitEdit);
-UI.exportBank.addEventListener('click',()=>{const obj={app:'認字拼句',version:1,exportedAt:new Date().toISOString(),questions:bank.map(q=>({text:q.text}))};const blob=new Blob([JSON.stringify(obj,null,2)],{type:'application/json;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`認字拼句_題庫_${new Date().toISOString().slice(0,10)}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1200);message(`已匯出 ${bank.length} 題 JSON 題庫。`);});
-UI.importFile.addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;try{if(file.size>1024*1024)throw Error('檔案超過 1 MB，請選擇較小的 JSON 題庫。');const data=JSON.parse(await file.text());const list=Array.isArray(data)?data:data?.questions;if(!Array.isArray(list)||list.length===0||list.length>1000)throw Error('JSON 必須包含 1～1000 筆題目。');const texts=[];for(const raw of list){const value=typeof raw==='string'?raw:raw?.text;if(!valid(value))throw Error('發現無效題目：每筆須為 1～20 字，且不能有空白或標點。');texts.push(value);}const unique=[...new Set(texts)];const mode=document.querySelector('input[name="importMode"]:checked')?.value||'merge';if(mode==='replace'&&!confirm(`確定用匯入的 ${unique.length} 題取代目前全部 ${bank.length} 題？`))return;let added=0;if(mode==='replace'){bank=unique.map(text=>({id:makeId(),text}));added=bank.length;current=0;}else{const existing=new Set(bank.map(q=>q.text));const additions=unique.filter(text=>!existing.has(text));if(bank.length+additions.length>1000)throw Error('合併後超過 1000 題，請使用取代模式或精簡題庫。');for(const text of additions){bank.push({id:makeId(),text});added++;}}exitEdit();begin(bank[current].text);renderBank();saveBank();message(mode==='replace'?`已取代題庫，共 ${added} 題。`:`匯入完成：新增 ${added} 題，跳過 ${unique.length-added} 題重複題目。`);}catch(err){message(`匯入失敗：${err.message}`,true);}finally{UI.importFile.value='';}});
+UI.sentence.addEventListener('input',syncEditor);
+UI.promptSpeakText.addEventListener('input',showWarnings);
+UI.previewPrompt.addEventListener('click',()=>{const raw=normalizeInput(UI.sentence.value);if(valid(raw))speak(UI.promptSpeakText.value.trim()||displayText(raw));});
+UI.previewQuestion.addEventListener('click',()=>{const q=bank[current];speak(q.promptSpeakText||displayText(q.text));});
+UI.questionForm.addEventListener('submit',e=>{
+ e.preventDefault();const text=normalizeInput(UI.sentence.value);
+ if(!valid(text)){message('請輸入 1～20 張詞卡，每張最多 12 字。',true);return;}
+ const q=draftQuestion(text);
+ if(!validQuestion(q)){message('字卡與題目不一致，請重新確認分詞。',true);return;}
+ const match=bank.find(x=>signature(x)===signature(q)&&x.id!==editing);
+ if(match){message('已經有完全相同的題目及發音設定。若讀音不同，請調整注音或替代文字。',true);return;}
+ if(editing){const idx=bank.findIndex(x=>x.id===editing);if(idx<0)return;bank[idx]=q;current=idx;message('題目與發音設定已儲存。');}
+ else{if(bank.length>=1000){message('題庫已達 1000 題上限。',true);return;}bank.push(q);current=bank.length-1;message('已新增題目與發音資料。');}
+ exitEdit();begin(bank[current]);renderBank();saveBank();
+});
+UI.cancelEdit.addEventListener('click',exitEdit);
+UI.exportBank.addEventListener('click',()=>{
+ const obj={app:'認字拼句',version:2,exportedAt:new Date().toISOString(),questions:bank};
+ const blob=new Blob([JSON.stringify(obj,null,2)],{type:'application/json;charset=utf-8'});
+ const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`認字拼句_題庫_v13_${new Date().toISOString().slice(0,10)}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);message(`已匯出 ${bank.length} 題，包含注音與替代朗讀設定。`);
+});
+UI.importFile.addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;try{
+ if(file.size>3*1024*1024)throw Error('檔案超過 3 MB。');
+ const data=JSON.parse(await file.text());const list=Array.isArray(data)?data:data?.questions;
+ if(!Array.isArray(list)||!list.length||list.length>1000)throw Error('JSON 需要 1～1000 道題目。');
+ const incoming=[];
+ for(const raw of list){const q=typeof raw==='string'?upgrade({id:makeId(),text:raw}):raw&&valid(raw.text)?upgrade(raw):null;if(!q||!validQuestion(q))throw Error('題庫中有無效的題目或字卡資料。');incoming.push(q);}
+ const distinct=[];const seen=new Set();for(const q of incoming){const key=signature(q);if(!seen.has(key)){distinct.push(q);seen.add(key);}}
+ const mode=document.querySelector('input[name="importMode"]:checked')?.value||'merge';
+ if(mode==='replace'&&!confirm(`確定以匯入的 ${distinct.length} 道題目取代目前 ${bank.length} 題？請先備份。`))return;
+ let added=0;if(mode==='replace'){bank=distinct.map(q=>({...q,id:makeId()}));current=0;added=bank.length;}
+ else{const existing=new Set(bank.map(signature));const additions=distinct.filter(q=>!existing.has(signature(q)));if(bank.length+additions.length>1000)throw Error('合併後超過 1000 題。');for(const q of additions){bank.push({...q,id:makeId()});added++;}}
+ exitEdit();begin(bank[current]);renderBank();saveBank();message(mode==='replace'?`已取代，共 ${added} 題。`:`匯入成功：新增 ${added} 題，略過 ${distinct.length-added} 筆相同內容與發音設定。`);
+ }catch(err){message('匯入失敗：'+err.message,true);}finally{UI.importFile.value='';}});
+UI.questionForm.addEventListener('reset',e=>{e.preventDefault();exitEdit();});
+UI.previewPrompt.disabled=false;
 UI.speed.addEventListener('input',()=>{UI.speedValue.textContent=Number(UI.speed.value).toFixed(1)+' 倍';try{localStorage.setItem(SETTINGS_KEY,JSON.stringify({speed:Number(UI.speed.value)}));}catch{}});
 restore();selectQuestion(current);
 if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
