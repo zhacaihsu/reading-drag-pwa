@@ -1,9 +1,20 @@
 (()=>{'use strict';
 const $=id=>document.getElementById(id);
-const UI={prompt:$('prompt'),slots:$('slots'),tiles:$('tiles'),progress:$('progress'),undo:$('undo'),reset:$('reset'),hearAnswer:$('hearAnswer'),hearPrompt:$('prompt'),shuffle:$('shuffle'),sentence:$('sentence'),speed:$('speed'),speedValue:$('speedValue'),answerPanel:$('answerPanel'),ghost:$('dragghost'),questionSelect:$('questionSelect'),questionCount:$('questionCount'),questionList:$('questionList'),questionForm:$('questionForm'),saveQuestion:$('saveQuestion'),cancelEdit:$('cancelEdit'),formTitle:$('formTitle'),exportBank:$('exportBank'),importFile:$('importFile'),bankMessage:$('bankMessage'),nextQuestion:$('nextQuestion'),tokenEditor:$('tokenEditor'),editorWarnings:$('editorWarnings'),promptSpeakText:$('promptSpeakText'),previewPrompt:$('previewPrompt'),previewQuestion:$('previewQuestion'),pronunciationTips:$('pronunciationTips')};
+const UI={prompt:$('prompt'),slots:$('slots'),tiles:$('tiles'),progress:$('progress'),undo:$('undo'),reset:$('reset'),hearAnswer:$('hearAnswer'),hearPrompt:$('prompt'),shuffle:$('shuffle'),sentence:$('sentence'),speed:$('speed'),speedValue:$('speedValue'),answerPanel:$('answerPanel'),ghost:$('dragghost'),questionSelect:$('questionSelect'),questionCount:$('questionCount'),questionList:$('questionList'),questionForm:$('questionForm'),saveQuestion:$('saveQuestion'),cancelEdit:$('cancelEdit'),formTitle:$('formTitle'),exportBank:$('exportBank'),importFile:$('importFile'),bankMessage:$('bankMessage'),nextQuestion:$('nextQuestion'),tokenEditor:$('tokenEditor'),editorWarnings:$('editorWarnings'),promptSpeakText:$('promptSpeakText'),previewPrompt:$('previewPrompt'),previewQuestion:$('previewQuestion'),pronunciationTips:$('pronunciationTips'),recordingOnly:$('recordingOnly'),recordingCount:$('recordingCount')};
 const STORAGE_KEY='reading-drag-question-bank-v1',SETTINGS_KEY='reading-drag-preferences-v1';
 const POLYPHONIC=new Set(Array.from('長行著重樂得地了還好會都沒只數種發量角相差參藏乾朝中薄強解調轉便當空降背省教彈結露傳應大難分為興血處率撒單扇冠折提假'));
 let editorDraft=[];
+const VALID_CHECKS=new Set(['unchecked','verified','needs-recording']);
+function deviceLabel(){
+ const ua=navigator.userAgent||'';
+ if(/iPad|Macintosh/.test(ua)&&navigator.maxTouchPoints>1)return 'iPad／iPadOS 瀏覽器';
+ if(/Android/.test(ua))return 'Android 瀏覽器';
+ if(/iPhone/.test(ua))return 'iPhone 瀏覽器';
+ return '目前瀏覽器';
+}
+function checkedStatus(raw){return VALID_CHECKS.has(raw?.pronunciationStatus)?raw.pronunciationStatus:'unchecked';}
+function recordingCount(q){return q.tokens.filter(t=>t.pronunciationStatus==='needs-recording').length;}
+
 
 const DEFAULT_QUESTIONS=['我想喝水','我要去學校','今天很開心'];
 let bank=[],current=0,editing=null,target=[],tiles=[],selected=[],history=[],active=null,voices=[];
@@ -25,7 +36,7 @@ function asToken(raw,i){
  const text=String(raw?.text??raw?.char??'');
  const chars=Array.from(text);
  const readings=Array.isArray(raw?.readings)?raw.readings:Array.isArray(raw?.zhuyin)?raw.zhuyin:null;
- return {id:typeof raw?.id==='string'&&raw.id?raw.id:'t'+i,text,readings:chars.map((_,j)=>typeof readings?.[j]==='string'?readings[j].slice(0,16):''),speakText:typeof raw?.speakText==='string'?raw.speakText.slice(0,120):''};
+ return {id:typeof raw?.id==='string'&&raw.id?raw.id:'t'+i,text,readings:chars.map((_,j)=>typeof readings?.[j]==='string'?readings[j].slice(0,16):''),speakText:typeof raw?.speakText==='string'?raw.speakText.slice(0,120):'',pronunciationStatus:checkedStatus(raw),verifiedDevice:typeof raw?.verifiedDevice==='string'?raw.verifiedDevice.slice(0,100):'',verifiedAt:typeof raw?.verifiedAt==='string'?raw.verifiedAt.slice(0,40):''};
 }
 function upgrade(raw){
  const text=raw.text;
@@ -37,7 +48,7 @@ function validQuestion(q){
  if(!q||!valid(q.text))return false;
  if(!Array.isArray(q.tokens)||q.tokens.length!==tokensOf(q.text).length)return false;
  const originals=tokensOf(q.text);
- return q.tokens.every((t,i)=>t&&t.text===originals[i]&&typeof t.id==='string'&&Array.isArray(t.readings)&&t.readings.length===Array.from(t.text).length&&t.readings.every(r=>typeof r==='string'&&r.length<=16)&&typeof t.speakText==='string'&&t.speakText.length<=120)&&typeof q.promptSpeakText==='string'&&q.promptSpeakText.length<=120;
+ return q.tokens.every((t,i)=>t&&t.text===originals[i]&&typeof t.id==='string'&&Array.isArray(t.readings)&&t.readings.length===Array.from(t.text).length&&t.readings.every(r=>typeof r==='string'&&r.length<=16)&&typeof t.speakText==='string'&&t.speakText.length<=120&&VALID_CHECKS.has(t.pronunciationStatus)&&typeof t.verifiedDevice==='string'&&t.verifiedDevice.length<=100&&typeof t.verifiedAt==='string'&&t.verifiedAt.length<=40)&&typeof q.promptSpeakText==='string'&&q.promptSpeakText.length<=120;
 }
 function signature(q){return JSON.stringify([q.text,q.tokens.map(t=>[t.readings,t.speakText]),q.promptSpeakText]);}
 function warningsFor(q){
@@ -45,7 +56,8 @@ function warningsFor(q){
  q.tokens.forEach((t,i)=>{
   const chars=Array.from(t.text);
   chars.forEach((ch,j)=>{if(POLYPHONIC.has(ch)&&!t.readings[j])warnings.push(`第 ${i+1} 張「${t.text}」的「${ch}」可能是破音字，建議確認讀音。`);});
-  if(POLYPHONIC.has(chars.find(c=>POLYPHONIC.has(c)))&&!t.speakText)warnings.push(`「${t.text}」尚未設定替代發音，請在實際裝置試聽。`);
+  if(t.pronunciationStatus==='needs-recording')warnings.push(`「${t.text}」已標記需要錄音（v14 才提供音檔功能）。`);
+  else if(POLYPHONIC.has(chars.find(c=>POLYPHONIC.has(c)))&&t.pronunciationStatus==='unchecked')warnings.push(`「${t.text}」尚未確認發音，請先試聽；若有誤可標記需要錄音。`);
  });
  return [...new Set(warnings)];
 }
@@ -67,22 +79,32 @@ function syncEditor(){
   Array.from(token.text).forEach((ch,j)=>{
    const label=document.createElement('label');label.className='reading-label';label.textContent=`${ch} 的注音`;
    const field=document.createElement('input');field.type='text';field.maxLength=16;field.placeholder='選填';field.value=token.readings[j]||'';field.setAttribute('aria-label',`第 ${i+1} 張字卡第 ${j+1} 字 ${ch} 的注音`);
-   field.addEventListener('input',()=>{token.readings[j]=field.value.trim();showWarnings();});label.append(field);chars.append(label);
+   field.addEventListener('input',()=>{token.readings[j]=field.value.trim();resetVerification(token);syncVerification();showWarnings();});label.append(field);chars.append(label);
   });box.append(chars);
   const speechLabel=document.createElement('label');speechLabel.textContent='替代朗讀文字 speakText（選填）';speechLabel.className='speech-label';
   const speech=document.createElement('input');speech.type='text';speech.maxLength=120;speech.placeholder='不填則讀原字卡';speech.value=token.speakText||'';
-  speech.addEventListener('input',()=>{token.speakText=speech.value;showWarnings();});speechLabel.append(speech);box.append(speechLabel);
+  speech.addEventListener('input',()=>{token.speakText=speech.value;resetVerification(token);syncVerification();showWarnings();});speechLabel.append(speech);box.append(speechLabel);
   const test=document.createElement('button');test.type='button';test.className='btn secondary preview-btn';test.textContent='🔊 試聽這張字卡';test.addEventListener('click',()=>speak(token.speakText||token.text));box.append(test);
+  const verifySection=document.createElement('div');verifySection.className='verify-section';
+  const verifyLabel=document.createElement('label');verifyLabel.className='speech-label';verifyLabel.textContent='試聽後的發音檢查狀態';
+  const statusSelect=document.createElement('select');statusSelect.className='verification-select';statusSelect.setAttribute('aria-label',`${token.text} 的發音檢查狀態`);
+  [['unchecked','尚未確認'],['verified','發音正確，已確認'],['needs-recording','發音錯誤，需要錄音']].forEach(([value,label])=>{const option=document.createElement('option');option.value=value;option.textContent=label;statusSelect.append(option);});
+  statusSelect.value=token.pronunciationStatus;
+  const verificationMeta=document.createElement('p');verificationMeta.className='verification-meta';
+  function syncVerification(){statusSelect.value=token.pronunciationStatus;verificationMeta.textContent=token.pronunciationStatus==='verified'?`確認裝置：${token.verifiedDevice||'未記錄'}；時間：${token.verifiedAt||'未記錄'}。在其他裝置仍須重新確認。`:token.pronunciationStatus==='needs-recording'?'已加入待錄音清單；目前仍使用 TTS，尚未提供指定音檔播放。':'尚未確認。請先試聽，再記錄結果。';}
+  statusSelect.addEventListener('change',()=>{token.pronunciationStatus=statusSelect.value;token.verifiedDevice=token.pronunciationStatus==='verified'?deviceLabel():'';token.verifiedAt=token.pronunciationStatus==='verified'?new Date().toISOString():'';syncVerification();showWarnings();});
+  verifyLabel.append(statusSelect);verifySection.append(verifyLabel,verificationMeta);box.append(verifySection);syncVerification();
   UI.tokenEditor.append(box);
  });showWarnings();
 }
+function resetVerification(token){token.pronunciationStatus='unchecked';token.verifiedDevice='';token.verifiedAt='';}
 function showWarnings(){
  const text=normalizeInput(UI.sentence.value);
  if(!valid(text)){UI.editorWarnings.textContent='題目格式尚未符合限制。';return;}
  const q=draftQuestion(text);const warnings=warningsFor(q);
  UI.editorWarnings.textContent=warnings.length?'出題提醒（不阻止儲存）：\n'+warnings.join('\n'):'未發現常用破音字缺少標註的提醒；仍請試聽確認。';
 }
-function saveBank(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify({version:2,questions:bank,currentId:bank[current]?.id||null}));return true;}catch{message('無法寫入本機儲存空間，請匯出 JSON 備份。',true);return false;}}
+function saveBank(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify({version:3,questions:bank,currentId:bank[current]?.id||null}));return true;}catch{message('無法寫入本機儲存空間，請匯出 JSON 備份。',true);return false;}}
 function message(text,isError=false){UI.bankMessage.textContent=text;UI.bankMessage.classList.toggle('error',isError);}
 function restore(){
  try{const raw=localStorage.getItem(STORAGE_KEY);if(raw){const data=JSON.parse(raw);if(Array.isArray(data.questions)){
@@ -162,7 +184,27 @@ window.addEventListener('touchcancel',stopDrag,{capture:true,passive:true});
 
 function begin(q){stopDrag();target=q.tokens.map(t=>({...t,char:t.text}));tiles=scramble(target.map((token,i)=>({...token,id:i})));selected=Array(target.length).fill(null);history=[];UI.prompt.textContent=displayText(q.text);render();}
 function selectQuestion(index){if(index<0||index>=bank.length)return;current=index;begin(bank[current]);renderBank();saveBank();}
-function renderBank(){UI.questionCount.textContent=`共 ${bank.length} 題`;UI.questionSelect.replaceChildren();UI.questionList.replaceChildren();bank.forEach((q,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=`${i+1}. ${displayText(q.text)}`;UI.questionSelect.append(option);const row=document.createElement('div');row.className='question-item'+(i===current?' current':'');const label=document.createElement('div');label.className='question-text';label.textContent=`${i+1}. ${displayText(q.text)}`;const use=document.createElement('button');use.type='button';use.className='btn secondary';use.textContent=i===current?'練習中':'選這題';use.disabled=i===current;use.addEventListener('click',()=>selectQuestion(i));const edit=document.createElement('button');edit.type='button';edit.className='btn secondary';edit.textContent='編輯';edit.addEventListener('click',()=>editQuestion(q.id));const del=document.createElement('button');del.type='button';del.className='btn muted';del.textContent='刪除';del.addEventListener('click',()=>deleteQuestion(q.id));row.append(label,use,edit,del);UI.questionList.append(row);});UI.questionSelect.value=String(current);UI.nextQuestion.disabled=bank.length<2;}
+function renderBank(){
+ UI.questionCount.textContent=`共 ${bank.length} 題`;
+ const pending=bank.reduce((n,q)=>n+recordingCount(q),0);
+ UI.recordingCount.textContent=`待錄音：${pending} 張詞卡`;
+ UI.questionSelect.replaceChildren();UI.questionList.replaceChildren();
+ bank.forEach((q,i)=>{
+  const pendingCount=recordingCount(q);
+  const option=document.createElement('option');option.value=String(i);option.textContent=`${i+1}. ${displayText(q.text)}${pendingCount?'（待錄音 '+pendingCount+'）':''}`;UI.questionSelect.append(option);
+  if(UI.recordingOnly.checked&&!pendingCount)return;
+  const row=document.createElement('div');row.className='question-item'+(i===current?' current':'');
+  const label=document.createElement('div');label.className='question-text';label.textContent=`${i+1}. ${displayText(q.text)}`;
+  if(pendingCount){const badge=document.createElement('span');badge.className='needs-recording-badge';badge.textContent=`待錄音 ${pendingCount} 張`;label.append(document.createTextNode(' '),badge);}
+  const use=document.createElement('button');use.type='button';use.className='btn secondary';use.textContent=i===current?'練習中':'選這題';use.disabled=i===current;use.addEventListener('click',()=>selectQuestion(i));
+  const edit=document.createElement('button');edit.type='button';edit.className='btn secondary';edit.textContent='編輯';edit.addEventListener('click',()=>editQuestion(q.id));
+  const del=document.createElement('button');del.type='button';del.className='btn muted';del.textContent='刪除';del.addEventListener('click',()=>deleteQuestion(q.id));
+  row.append(label,use,edit,del);UI.questionList.append(row);
+ });
+ UI.questionSelect.value=String(current);UI.nextQuestion.disabled=bank.length<2;
+ if(UI.recordingOnly.checked&&!UI.questionList.children.length){const empty=document.createElement('p');empty.className='note';empty.textContent='目前沒有標記需要錄音的詞卡。';UI.questionList.append(empty);}
+}
+
 function editQuestion(id){const q=bank.find(x=>x.id===id);if(!q)return;editing=id;UI.sentence.value=q.text;editorDraft=q.tokens.map(t=>asToken(t,0));UI.promptSpeakText.value=q.promptSpeakText||'';syncEditor();UI.formTitle.textContent='編輯題目';UI.saveQuestion.textContent='儲存修改';UI.cancelEdit.hidden=false;UI.sentence.focus();}
 function exitEdit(){editing=null;editorDraft=[];UI.promptSpeakText.value='';UI.tokenEditor.replaceChildren();UI.editorWarnings.textContent='';UI.sentence.value='';UI.formTitle.textContent='新增題目';UI.saveQuestion.textContent='新增到題庫';UI.cancelEdit.hidden=true;}
 function deleteQuestion(id){const idx=bank.findIndex(q=>q.id===id);if(idx<0)return;if(bank.length===1){message('題庫至少需要保留一題。可以編輯這道題目。',true);return;}if(!confirm(`確定刪除「${bank[idx].text}」？`))return;bank.splice(idx,1);if(editing===id)exitEdit();if(idx<current)current--;else if(idx===current)current=Math.min(current,bank.length-1);begin(bank[current]);renderBank();saveBank();message('題目已刪除。');}
@@ -203,7 +245,7 @@ function render(){
  UI.slots.replaceChildren();
  target.forEach((ch,i)=>{
   const column=document.createElement('div');column.className='slot-col';
-  const slot=document.createElement('div');slot.className='slot'+(selected[i]?' filled':'');slot.style.setProperty('--units',String(Math.max(Array.from(ch).length,Array.from(selected[i]?.char||'').length))); slot.dataset.slot=String(i);slot.setAttribute('aria-label',`答案第${i+1}格，${selected[i]?'已填入'+selected[i].char:'空白'}`);
+  const slot=document.createElement('div');slot.className='slot'+(selected[i]?' filled':'');slot.style.setProperty('--units',String(Math.max(Array.from(ch.text).length,Array.from(selected[i]?.char||'').length))); slot.dataset.slot=String(i);slot.setAttribute('aria-label',`答案第${i+1}格，${selected[i]?'已填入'+selected[i].char:'空白'}`);
   if(selected[i]){
    const value=document.createElement('span');value.className='slot-value';value.textContent=selected[i].char;slot.append(value);
    slot.tabIndex=0;
@@ -223,6 +265,7 @@ UI.reset.addEventListener('click',()=>{if(countFilled()===0)return;remember();se
 UI.hearAnswer.addEventListener('click',()=>{const assembled=selected.map(x=>x?.char||'').join('');const q=bank[current];const original=displayText(q.text);speak(assembled===original?(q.promptSpeakText||assembled):selected.map(x=>x?.speakText||x?.char||'').join(''));});
 UI.hearPrompt.addEventListener('click',()=>{const q=bank[current];speak(q.promptSpeakText||displayText(q.text));});
 UI.shuffle.addEventListener('click',()=>{stopDrag();selected=Array(target.length).fill(null);history=[];tiles=scramble(tiles);render();});
+UI.recordingOnly.addEventListener('change',renderBank);
 UI.questionSelect.addEventListener('change',()=>selectQuestion(Number(UI.questionSelect.value)));
 UI.nextQuestion.addEventListener('click',()=>selectQuestion((current+1)%bank.length));
 UI.sentence.addEventListener('input',syncEditor);
@@ -242,9 +285,9 @@ UI.questionForm.addEventListener('submit',e=>{
 });
 UI.cancelEdit.addEventListener('click',exitEdit);
 UI.exportBank.addEventListener('click',()=>{
- const obj={app:'認字拼句',version:2,exportedAt:new Date().toISOString(),questions:bank};
+ const obj={app:'認字拼句',version:3,exportedAt:new Date().toISOString(),questions:bank};
  const blob=new Blob([JSON.stringify(obj,null,2)],{type:'application/json;charset=utf-8'});
- const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`認字拼句_題庫_v13_${new Date().toISOString().slice(0,10)}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);message(`已匯出 ${bank.length} 題，包含注音與替代朗讀設定。`);
+ const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`認字拼句_題庫_v13.2_${new Date().toISOString().slice(0,10)}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);message(`已匯出 ${bank.length} 題，包含注音、替代朗讀與發音確認狀態。`);
 });
 UI.importFile.addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;try{
  if(file.size>3*1024*1024)throw Error('檔案超過 3 MB。');
