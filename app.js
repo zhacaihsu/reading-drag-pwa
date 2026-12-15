@@ -114,6 +114,18 @@ function restore(){
  if(!bank.length)bank=DEFAULT_QUESTIONS.map(text=>upgrade({id:makeId(),text}));
  UI.speedValue.textContent=Number(UI.speed.value).toFixed(1)+' 倍';
 }
+// All full-sentence playback paths use the same per-card pronunciation corrections.
+// A deliberately entered full-sentence override has priority; otherwise combine
+// each card's approved speakText (when present) in its current order.
+function spokenCardText(card){return card?.speakText?.trim()||card?.char||card?.text||'';}
+function spokenSequence(cards){return cards.map(spokenCardText).join('');}
+function spokenPrompt(question){return question.promptSpeakText?.trim()||spokenSequence(question.tokens);}
+function spokenAnswer(cards,question){
+ const filled=cards.filter(Boolean);
+ const sameOrder=filled.length===question.tokens.length&&filled.every((card,i)=>card.id===i);
+ // The full-sentence override applies only to the actual correct card order.
+ return sameOrder&&question.promptSpeakText?.trim()?question.promptSpeakText.trim():spokenSequence(filled);
+}
 function speak(text){if(!text)return;if(!('speechSynthesis' in window)){UI.progress.textContent='這個瀏覽器不支援語音朗讀';return;}const engine=window.speechSynthesis;engine.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='zh-TW';u.rate=Number(UI.speed.value);u.pitch=1;u.volume=1;const voice=voices.find(v=>v.lang.toLowerCase()==='zh-tw')||voices.find(v=>v.lang.toLowerCase().startsWith('zh'));if(voice)u.voice=voice;engine.speak(u);}
 function refreshVoices(){if('speechSynthesis' in window)voices=speechSynthesis.getVoices();}refreshVoices();if('speechSynthesis' in window)speechSynthesis.addEventListener?.('voiceschanged',refreshVoices);
 function scramble(arr){const a=[...arr];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
@@ -262,16 +274,16 @@ function render(){
 UI.undo.textContent='↶ 復原上一步';
 UI.undo.addEventListener('click',()=>{if(history.length){selected=history.pop();render();}});
 UI.reset.addEventListener('click',()=>{if(countFilled()===0)return;remember();selected=Array(target.length).fill(null);render();});
-UI.hearAnswer.addEventListener('click',()=>{const assembled=selected.map(x=>x?.char||'').join('');const q=bank[current];const original=displayText(q.text);speak(assembled===original?(q.promptSpeakText||assembled):selected.map(x=>x?.speakText||x?.char||'').join(''));});
-UI.hearPrompt.addEventListener('click',()=>{const q=bank[current];speak(q.promptSpeakText||displayText(q.text));});
+UI.hearAnswer.addEventListener('click',()=>speak(spokenAnswer(selected,bank[current])));
+UI.hearPrompt.addEventListener('click',()=>speak(spokenPrompt(bank[current])));
 UI.shuffle.addEventListener('click',()=>{stopDrag();selected=Array(target.length).fill(null);history=[];tiles=scramble(tiles);render();});
 UI.recordingOnly.addEventListener('change',renderBank);
 UI.questionSelect.addEventListener('change',()=>selectQuestion(Number(UI.questionSelect.value)));
 UI.nextQuestion.addEventListener('click',()=>selectQuestion((current+1)%bank.length));
 UI.sentence.addEventListener('input',syncEditor);
 UI.promptSpeakText.addEventListener('input',showWarnings);
-UI.previewPrompt.addEventListener('click',()=>{const raw=normalizeInput(UI.sentence.value);if(valid(raw))speak(UI.promptSpeakText.value.trim()||displayText(raw));});
-UI.previewQuestion.addEventListener('click',()=>{const q=bank[current];speak(q.promptSpeakText||displayText(q.text));});
+UI.previewPrompt.addEventListener('click',()=>{const raw=normalizeInput(UI.sentence.value);if(valid(raw))speak(spokenPrompt(draftQuestion(raw)));});
+UI.previewQuestion.addEventListener('click',()=>speak(spokenPrompt(bank[current])));
 UI.questionForm.addEventListener('submit',e=>{
  e.preventDefault();const text=normalizeInput(UI.sentence.value);
  if(!valid(text)){message('請輸入 1～20 張詞卡，每張最多 12 字。',true);return;}
@@ -287,7 +299,7 @@ UI.cancelEdit.addEventListener('click',exitEdit);
 UI.exportBank.addEventListener('click',()=>{
  const obj={app:'認字拼句',version:3,exportedAt:new Date().toISOString(),questions:bank};
  const blob=new Blob([JSON.stringify(obj,null,2)],{type:'application/json;charset=utf-8'});
- const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`認字拼句_題庫_v13.2_${new Date().toISOString().slice(0,10)}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);message(`已匯出 ${bank.length} 題，包含注音、替代朗讀與發音確認狀態。`);
+ const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`認字拼句_題庫_v13.4_${new Date().toISOString().slice(0,10)}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);message(`已匯出 ${bank.length} 題，包含注音、替代朗讀與發音確認狀態。`);
 });
 UI.importFile.addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;try{
  if(file.size>3*1024*1024)throw Error('檔案超過 3 MB。');
