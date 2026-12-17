@@ -1,7 +1,7 @@
-/* Version 13.4: prefer fresh program files while online; support offline fallback. */
-const CACHE='reading-drag-v13.4-network-first';
+/* Version 13.5: prefer fresh program files while online; support offline fallback. */
+const CACHE='reading-drag-v13.5-network-first';
 const PREFIX='reading-drag-v';
-const APP=['./','./index.html','./style.css?v=13.4','./app.js?v=13.4','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png','./icons/icon.svg'];
+const APP=['./','./index.html','./style.css?v=13.5','./app.js?v=13.5','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png','./icons/icon.svg'];
 self.addEventListener('install',event=>{
  event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(APP)).then(()=>self.skipWaiting()));
 });

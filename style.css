@@ -106,3 +106,10 @@
  .tile,.slot,.dragghost{width:max(72px,calc(var(--units,1) * 34px + 26px));max-width:calc(100vw - 36px)}
  .tile,.dragghost{font-size:34px}
 }
+
+/* v13.5: the floating card is positioned with viewport coordinates and
+   corrected using its rendered centre; never let a parent create a new
+   fixed-position containing block or intercept the drop target. */
+.dragghost{position:fixed!important;transform:translate(-50%,-50%)!important;
+  margin:0!important;right:auto!important;bottom:auto!important;
+  pointer-events:none!important;contain:layout style;}

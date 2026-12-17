@@ -142,10 +142,28 @@ function findSlotAt(x,y){
 }
 function findTileAreaAt(x,y){return containsPoint(UI.tiles.getBoundingClientRect(),x,y);}
 function positionPreview(x,y){
- // The centre of the glyph and the placement point are the same point.
- UI.ghost.style.left=`${x}px`;
- UI.ghost.style.top=`${y}px`;
+ // PointerEvent.clientX/clientY and getBoundingClientRect() are both viewport
+ // coordinates. On iPadOS the visual viewport can shift/scale separately from
+ // fixed-position elements, particularly after rotation or page zoom.
+ // Measure where the PREVIEW actually rendered and correct any discrepancy.
+ // This avoids assuming fixed-position CSS pixels equal finger coordinates.
+ const ghost=UI.ghost;
+ ghost.style.left=`${x}px`;
+ ghost.style.top=`${y}px`;
+ ghost.style.display='flex';
+ ghost.classList.add('active');
+ for(let i=0;i<2;i++){
+  const r=ghost.getBoundingClientRect();
+  const dx=x-(r.left+r.width/2);
+  const dy=y-(r.top+r.height/2);
+  if(Math.abs(dx)<0.4&&Math.abs(dy)<0.4)break;
+  const left=parseFloat(ghost.style.left)||0;
+  const top=parseFloat(ghost.style.top)||0;
+  ghost.style.left=`${left+dx}px`;
+  ghost.style.top=`${top+dy}px`;
+ }
 }
+
 function highlightSlot(index){UI.slots.querySelectorAll('.slot').forEach((slot,i)=>slot.classList.toggle('hover-slot',i===index));}
 function highlightReturnZone(on){UI.tiles.classList.toggle('return-zone',on);}
 function stopDrag(){
@@ -169,8 +187,6 @@ function dragMove(e){
  active.element?.classList.add('dragging');
  UI.ghost.textContent=active.char;UI.ghost.style.setProperty('--units',String(Array.from(active.char).length));
  positionPreview(e.clientX,e.clientY);
- UI.ghost.style.display='flex';
- UI.ghost.classList.add('active');
  highlightSlot(findSlotAt(e.clientX,e.clientY));
  highlightReturnZone(active.sourceIndex>=0&&findTileAreaAt(e.clientX,e.clientY));
 }
@@ -190,9 +206,19 @@ window.addEventListener('pointerup',dragEnd,true);
 window.addEventListener('pointercancel',stopDrag,true);
 window.addEventListener('blur',stopDrag);
 window.addEventListener('pagehide',stopDrag);
+// A rotation, viewport shift or zoom changes the touch coordinate system.
+// Cancel a gesture in progress instead of letting a stale drag drop into a wrong slot.
+window.addEventListener('orientationchange',stopDrag);
+window.addEventListener('resize',stopDrag);
+if(window.visualViewport){
+ window.visualViewport.addEventListener('resize',stopDrag);
+ window.visualViewport.addEventListener('scroll',stopDrag);
+}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopDrag();});
 window.addEventListener('touchend',()=>{if(active&&active.pointerType==='touch')stopDrag();},{capture:true,passive:true});
 window.addEventListener('touchcancel',stopDrag,{capture:true,passive:true});
+// Avoid page panning during active finger-drag on iPad Chrome/WebKit.
+window.addEventListener('touchmove',e=>{if(active&&active.pointerType==='touch'&&e.cancelable)e.preventDefault();},{capture:true,passive:false});
 
 function begin(q){stopDrag();target=q.tokens.map(t=>({...t,char:t.text}));tiles=scramble(target.map((token,i)=>({...token,id:i})));selected=Array(target.length).fill(null);history=[];UI.prompt.textContent=displayText(q.text);render();}
 function selectQuestion(index){if(index<0||index>=bank.length)return;current=index;begin(bank[current]);renderBank();saveBank();}
@@ -299,7 +325,7 @@ UI.cancelEdit.addEventListener('click',exitEdit);
 UI.exportBank.addEventListener('click',()=>{
  const obj={app:'認字拼句',version:3,exportedAt:new Date().toISOString(),questions:bank};
  const blob=new Blob([JSON.stringify(obj,null,2)],{type:'application/json;charset=utf-8'});
- const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`認字拼句_題庫_v13.4_${new Date().toISOString().slice(0,10)}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);message(`已匯出 ${bank.length} 題，包含注音、替代朗讀與發音確認狀態。`);
+ const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`認字拼句_題庫_v13.5_${new Date().toISOString().slice(0,10)}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);message(`已匯出 ${bank.length} 題，包含注音、替代朗讀與發音確認狀態。`);
 });
 UI.importFile.addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;try{
  if(file.size>3*1024*1024)throw Error('檔案超過 3 MB。');
