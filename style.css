@@ -113,3 +113,12 @@
 .dragghost{position:fixed!important;transform:translate(-50%,-50%)!important;
   margin:0!important;right:auto!important;bottom:auto!important;
   pointer-events:none!important;contain:layout style;}
+
+/* v14.0 language switcher and English letter cards */
+.language-tabs{display:flex;gap:10px;padding:4px;margin:12px 0 2px}
+.language-tab{flex:1;min-height:55px;padding:10px 14px;border:2px solid #bed2e5;border-radius:14px;background:#fff;color:#31516e;font:inherit;font-size:19px;font-weight:800;cursor:pointer}
+.language-tab.selected{border-color:#1671c3;background:#e4f2ff;color:#135999}
+.language-tab:focus-visible{outline:3px solid #1671c3;outline-offset:3px}
+.mode-note{font-size:14px;color:#526b82;margin:0 4px 12px}
+#pronunciationSettings[hidden],#englishWordLabel[hidden],.recording-filter[hidden]{display:none!important}
+body:has(#modeEnglish.selected) .tile{font-family:system-ui,-apple-system,'Arial',sans-serif;text-transform:lowercase}
